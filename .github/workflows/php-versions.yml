@@ -1,0 +1,61 @@
+name: PHP versions
+
+on:
+  workflow_dispatch:
+  schedule: # Run monthly
+  - cron: "14 3 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04, windows-2025, macos-15, macos-15-intel]
+        php: ['8.2', '8.3', '8.4', '8.5']
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Setup PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: ${{ matrix.php }}
+        coverage: none
+        extensions: mbstring
+
+    - name: Validate composer.json
+      run: composer validate --strict
+
+    # Create composer.lock for the cache key (this is a library, so composer.lock is not part of repo)
+    - name: Create composer.lock for cache key
+      run: composer update --no-install
+
+    - name: Cache Composer packages
+      id: composer-cache
+      uses: actions/cache@v5
+      with:
+        path: vendor
+        key: ${{ runner.os }}-php-${{ matrix.php }}-${{ hashFiles('**/composer.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-php-${{ matrix.php }}-${{ hashFiles('**/composer.lock') }}
+          ${{ runner.os }}-php-${{ matrix.php }}
+          ${{ runner.os }}-php-
+
+    - name: Composer install
+      run: composer install --prefer-dist --no-progress
+
+    - name: Run phpunit (test cases)
+      run: composer run-script test-no-cov
+
+    - name: Run phpstan
+      run: composer run-script phpstan
+
+    - name: Run phpcs (coding style)
+      run: composer run-script phpcs-all

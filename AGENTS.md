@@ -66,19 +66,18 @@ composer install
 composer test-no-cov   # faster, no coverage
 composer test          # PHPUnit with coverage; writes to build/
 vendor/bin/phpunit --no-coverage tests/PathValidatorTest.php   # single test file
-composer phpcs-all     # PSR-2 check of src/ (prints nothing on success)
+composer phpcs-all     # PSR-2 check of src/ (prints only a timing line on success)
 composer phpstan       # PHPStan level 4 via vendor/bin/phpstan (prints [OK] on success)
 ```
 
-Note: `composer ci` ends with `@phpstan-global`, i.e. a *global* phpstan at `~/.config/composer/vendor/bin/phpstan`, which does not exist on a stock Windows machine. Run `composer phpstan` locally instead, and judge phpcs/phpstan by their own summary output.
+The `phpstan` Composer script sets `--memory-limit=1G`, so `composer phpstan` works even with the default 128M `memory_limit`. Judge phpcs/phpstan by their own summary output; the surrounding shell can report red text even on success.
 
-Before finishing a change, at minimum run the focused test file plus `composer phpcs-all`. Run broader checks (`composer ci`, modulo the phpstan-global caveat) for larger or riskier changes. There is no Docker test setup in this repo — do not invent one.
+Before finishing a change, at minimum run the focused test file plus `composer phpcs-all`. Run `composer ci` for larger or riskier changes. There is no Docker test setup in this repo — do not invent one.
 
 ## Working in this Windows checkout
 
 - Committed blobs are LF (`i/lf`) but files in this working tree are CRLF (`core.autocrlf=false`; currently true for every tracked file). Untouched files still count as clean, but as soon as a file is edited, git flags every line as changed. Before staging, check `git ls-files --eol <file>` and normalise edited LF-blob files back to LF (for example with a small PHP script doing `str_replace("\r\n", "\n", ...)`). Finish with `git diff --numstat` to confirm only real changes remain. (The phpcs ruleset deliberately excludes the line-ending rule, so style checks will not catch this.)
 - Inline `php -r "..."` one-liners get mangled by PowerShell quoting on this machine. Write probe scripts to a file and run that instead.
-- `composer test-no-cov` on this machine has one pre-existing failure: `FileExistsUsingExecTest` (no `ls` under Windows `cmd.exe`; see above). Confirm a failure is pre-existing before attributing it to your change — on Linux CI it passes.
 
 ## Working on issues
 
@@ -90,7 +89,7 @@ Use this workflow for bug reports and compatibility issues. Only do one step at 
 2. **Comment the findings on the issue.** Post a concise analysis covering the root cause, relevant files and lines, verification performed, user-facing impact, and proposed fix direction.
 3. **Add or update a regression test first if appropriate.** Run it and confirm it fails for the right reason (red) before fixing. If the bug cannot be reproduced on the test runtime, for example a PHP 5.6 parse error while tests run on PHP 8, guard it at source level (e.g. a test asserting `src/` contains no PHP 7+ syntax) and lint with PHP 5.6 in step 5.
 4. **Fix the code.** Make the smallest change that addresses the root cause, preserve existing behaviour and exception messages, keep `src/` PHP 5.6-compatible, and follow the surrounding style.
-5. **Verify.** Run the focused test file and `composer phpcs-all`. For compatibility fixes also lint `src/` with PHP 5.6 (see useful commands below); for broader changes run `composer ci` (with the phpstan-global caveat above).
+5. **Verify.** Run the focused test file and `composer phpcs-all`. For compatibility fixes also lint `src/` with PHP 5.6 (see useful commands below); for broader changes run `composer ci`.
 6. **Release notes.** This repo has no `changelog.md` — unlike webp-convert, do not invent one casually. Instead, make sure the closing comment in step 9 summarises the user-facing change in plain language so it can be lifted into release notes.
 7. **Stage, do not commit.** Stage only the relevant files and propose a compact commit message. Do not create the commit unless explicitly asked. Exception: minor documentation and maintenance changes — to `AGENTS.md`, `README.md` and similar — may be committed right away without approval. (While you are in there: if you learned something that belongs in this file, improve it in the same spirit — briefly, and by trimming where possible.)
 8. **Check the downstream copies.** If webp-convert's `PathChecker`, image-convert's `PathChecker`, or webp-express's `SanityCheck` has the same bug, say so on the issue. Fixing it here does not fix them (adoption is planned, not done); port a fix there only as a separate change if the maintainer asks, referencing this issue rather than creating a duplicate.
@@ -128,13 +127,12 @@ docker run --rm -v "${PWD}:/app" -w /app php:5.6-cli sh -c 'find src -name "*.ph
 
 - Tests extend `PHPUnit\Framework\TestCase` directly, one test class per `src/` class, and use `__DIR__`-relative fixtures from the test files themselves.
 - The phpunit CLI accepts only one test path argument; extra paths are silently ignored (`vendor/bin/phpunit tests/A.php tests/B.php` runs only A). Run one file at a time, or point phpunit at the `tests` directory.
-- Exec-based tests are guarded only by `function_exists('exec')`. On Windows `exec` exists but `ls` does not, so `FileExistsUsingExecTest::testFileExists` fails there (pre-existing; `FileExistsTest` still passes because the primary PHP path succeeds). On Linux (CI) it passes.
-- `mikey179/vfsstream` is a dev dependency, but its only use is a commented-out test in `FileExistsTest` (plus an unused import in `PathValidatorTest`) — do not rely on vfsStream patterns being established here.
+- The exec-based test (`FileExistsUsingExecTest`) is skipped when `exec` is unavailable or on Windows (`PHP_OS` starts with `WIN`), because `FileExistsUsingExec` relies on the Unix `ls` command, which Windows `cmd.exe` does not provide. `FileExistsTest` still passes on Windows because the primary PHP path succeeds.
 - `PathValidatorTest::testFileIsDir` exercises `__DIR__ . '/images'`, a directory that does not exist, so it passes via the "file does not exist" exception rather than the "is a dir" one. Use a real directory when writing similar tests.
 - `phpunit.xml.dist` bootstraps via `vendor/autoload.php`; `composer test` additionally writes coverage to `build/` (ignored by git).
 
 ## Documentation and release
 
 - `README.md` is the user documentation (a short API list) — update it when adding or changing public API.
-- CI lives in `.github/workflows/`: `php.yml` runs on push/PR to `master` (Ubuntu, PHP 8.2: `composer test`, phpstan, phpcs-all, coverage deploy via wrangler to Cloudflare), and `release.yml` is a manually triggered pre-release "Big test" matrix across older OS/PHP versions — its matrix is ageing, so treat a green local run plus `php.yml` as the main signal.
+- CI lives in `.github/workflows/`, modelled on webp-convert's: `php.yml` ("build") runs on push/PR to `master` (Ubuntu 24.04, PHP 8.4: tests with coverage, phpstan, phpcs-all, coverage deploy via wrangler to Cloudflare); `ci.yml` is a manually triggered cross-check (Ubuntu/Windows × PHP 7.4/8.5); `php-versions.yml` runs monthly (and manually) across PHP 8.2–8.5 on Ubuntu/Windows/macOS; and `release.yml` ("Giant test") is a manually triggered pre-release matrix across PHP 5.6–8.5 and current OS images, with per-version Composer alterations downgrading dev tools for old PHP versions. Treat a green local `composer ci` plus `php.yml` as the main signal before pushing.
 - There is no `changelog.md` and no version constant in the code; releases are Git tags.

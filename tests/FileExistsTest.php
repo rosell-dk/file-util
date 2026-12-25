@@ -4,7 +4,6 @@ namespace FileUtil\Tests;
 
 use PHPUnit\Framework\TestCase;
 use FileUtil\FileExists;
-use org\bovigo\vfs\vfsStream;
 
 class FileExistsTest extends TestCase
 {
@@ -22,19 +21,4 @@ class FileExistsTest extends TestCase
         }
     }
 
-
-    /*
-    public function testFileExistsNoReadPermission()
-    {
-        $root = vfsStream::setup();
-        $file = vfsStream::newFile('hello.txt')
-            ->withContent('hello')
-            ->at($root)
-            ->chmod(0000);
-
-        // fopen should now fail...
-        //$this->expectException(\Exception::class);
-        $this->assertTrue(FileExists::fileExists($file->url()));
-    }
-    */
 }

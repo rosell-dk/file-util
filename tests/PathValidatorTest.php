@@ -4,7 +4,6 @@ namespace FileUtil\Tests;
 
 use PHPUnit\Framework\TestCase;
 use FileUtil\PathValidator;
-use org\bovigo\vfs\vfsStream;
 
 class PathValidatorTest extends TestCase
 {
